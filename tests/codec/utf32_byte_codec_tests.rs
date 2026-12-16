@@ -118,7 +118,8 @@ fn test_utf32_byte_codec_reports_consumption_at_nonzero_input_index() {
             assert_eq!(4, source.index(), "scalar {value:#x}, byte order {order:?}");
             assert_eq!(4, width, "scalar {value:#x}, byte order {order:?}");
             assert_eq!(Some(width), source.consumed().map(|value| value.get()));
-            // SAFETY: The recovery position has a complete four-byte ASCII unit.
+            // SAFETY: The recovery position has a complete four-byte ASCII
+            // unit.
             let (ch, used) = unsafe { codec.decode(&input, start + width) }.expect("following ASCII is preserved");
             assert_eq!(('A', 4), (ch, used.get()), "byte order {order:?}");
         }

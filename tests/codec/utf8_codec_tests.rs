@@ -138,7 +138,8 @@ fn test_utf8_codec_reports_consumption_at_nonzero_input_index() {
     let mut codec = Utf8Codec;
     let input = [b'X', 0xe1, 0x80, b'A'];
     let start = 1;
-    // SAFETY: Three bytes are readable at start, exceeding the one-byte minimum.
+    // SAFETY: Three bytes are readable at start, exceeding the one-byte
+    // minimum.
     let failure = unsafe { codec.decode(&input, start) }.expect_err("invalid third UTF-8 byte");
     let DecodeFailure::Invalid { source, consumed, .. } = failure else {
         panic!("expected invalid UTF-8 input");

@@ -171,6 +171,116 @@ fn test_report_preserves_consumed_width_for_builtin_byte_codecs() {
     );
 }
 
+#[test]
+fn test_utf16_be_impossible_prefix_converter_policies_across_open_and_eof() {
+    let input = [0xd8, 0x00, 0x00];
+    for (policy, expected_open) in [
+        (CharsetDecodePolicy::replace('\u{fffd}'), "\u{fffd}".as_bytes()),
+        (CharsetDecodePolicy::ignore(), b"".as_slice()),
+    ] {
+        let mut converter = CharsetConverter::from_codecs_with_policies(
+            Utf16ByteCodec::new(ByteOrder::BigEndian),
+            Utf8Codec,
+            policy,
+            CharsetEncodePolicy::report(),
+        )
+        .expect("policies are valid");
+        reset_for_test(&mut converter);
+        let mut output = [0_u8; 8];
+        let open = converter
+            .transcode(&input, 0, &mut output, 0)
+            .expect("open stream reports progress");
+        assert_eq!(2, open.read());
+        assert_eq!(expected_open, &output[..open.written()]);
+        assert!(matches!(open.status(), TranscodeStatus::NeedInput { .. }));
+
+        let eof = converter
+            .transcode_eof(&input[open.read()..], 0, &mut output, open.written())
+            .expect("EOF applies policy to the remaining incomplete byte");
+        assert_eq!(input.len() - open.read(), eof.read());
+        assert_eq!(TranscodeStatus::Complete, eof.status());
+        let expected_all = if policy == CharsetDecodePolicy::ignore() {
+            b"".as_slice()
+        } else {
+            "\u{fffd}\u{fffd}".as_bytes()
+        };
+        assert_eq!(expected_all, &output[..open.written() + eof.written()]);
+        assert_eq!(0, converter.finish(&mut output, 0).expect("finish closes stream"));
+    }
+
+    let mut report = CharsetConverter::from_codecs_with_policies(
+        Utf16ByteCodec::new(ByteOrder::BigEndian),
+        Utf8Codec,
+        CharsetDecodePolicy::report(),
+        CharsetEncodePolicy::report(),
+    )
+    .expect("report policies are valid");
+    reset_for_test(&mut report);
+    let raw = report
+        .transcode(&input, 0, &mut [], 0)
+        .expect_err("report rejects impossible prefix while open");
+    let CharsetConvertError::Decode(error) = report.map_transcode_error(raw) else {
+        panic!("expected source decode report");
+    };
+    assert_eq!(CharsetDecodeErrorKind::malformed(0), error.kind());
+    assert_eq!(2, error.index());
+    assert_eq!(Some(2), error.consumed().map(NonZeroUsize::get));
+
+    for (policy, expected) in [
+        (CharsetDecodePolicy::replace('\u{fffd}'), "\u{fffd}".as_bytes()),
+        (CharsetDecodePolicy::ignore(), b"".as_slice()),
+    ] {
+        let mut converter = CharsetConverter::from_codecs_with_policies(
+            Utf16ByteCodec::new(ByteOrder::BigEndian),
+            Utf8Codec,
+            policy,
+            CharsetEncodePolicy::report(),
+        )
+        .expect("policies are valid");
+        reset_for_test(&mut converter);
+        let mut output = [0_u8; 8];
+        let open = converter
+            .transcode(&[0xd8, 0x00, 0xdc], 0, &mut output, 0)
+            .expect("open prefix remains pending");
+        assert!(matches!(open.status(), TranscodeStatus::NeedInput { .. }));
+        assert_eq!(0, open.read());
+        let eof_input = [0xd8, 0x00, 0xdc];
+        let eof = converter
+            .transcode_eof(&eof_input, 0, &mut output, 0)
+            .expect("EOF resolves possible but incomplete low-surrogate prefix");
+        assert_eq!(TranscodeStatus::Complete, eof.status());
+        assert_eq!(expected, &output[..eof.written()]);
+    }
+
+    let mut report = CharsetConverter::from_codecs_with_policies(
+        Utf16ByteCodec::new(ByteOrder::BigEndian),
+        Utf8Codec,
+        CharsetDecodePolicy::report(),
+        CharsetEncodePolicy::report(),
+    )
+    .expect("report policies are valid");
+    reset_for_test(&mut report);
+    let possible_prefix = [0xd8, 0x00, 0xdc];
+    let open = report
+        .transcode(&possible_prefix, 0, &mut [], 0)
+        .expect("possible prefix is pending while stream is open");
+    assert!(matches!(open.status(), TranscodeStatus::NeedInput { .. }));
+    let raw = report
+        .transcode_eof(&possible_prefix, 0, &mut [], 0)
+        .expect_err("report rejects incomplete sequence at EOF");
+    let CharsetConvertError::Decode(error) = report.map_transcode_error(raw) else {
+        panic!("expected source incomplete sequence report");
+    };
+    assert_eq!(
+        CharsetDecodeErrorKind::IncompleteSequence {
+            required: 4,
+            available: 3
+        },
+        error.kind()
+    );
+    assert_eq!(0, error.index());
+}
+
 fn assert_converter_report<C>(codec: C, bytes: &[u8], width: usize, charset: Charset, kind: CharsetDecodeErrorKind)
 where
     C: Copy + CharsetCodec + Codec<Value = char, Unit = u8, DecodeError = CharsetDecodeError>,
@@ -1256,9 +1366,11 @@ fn test_charset_converter_finish_reports_need_output_for_starting_pending_charac
     assert_eq!(1, progress.read());
     assert_eq!(0, progress.written());
 
+    let mut sentinel = [0x7777_u16];
     let raw_error = converter
-        .finish(&mut empty_output, 0)
+        .finish(&mut sentinel, 0)
         .expect_err("pending character still needs output at finish");
+    assert_eq!([0x7777], sentinel, "failed preflight must not touch output");
     let error = converter.map_transcode_error(raw_error);
     match error {
         CharsetConvertError::Encode(error) => {
@@ -1267,13 +1379,29 @@ fn test_charset_converter_finish_reports_need_output_for_starting_pending_charac
             assert_eq!(
                 CharsetEncodeErrorKind::BufferTooSmall {
                     required: 2,
-                    available: 0,
+                    available: 1,
                 },
                 error.kind(),
             );
         }
         other => panic!("expected insufficient output, got {other:?}"),
     }
+
+    let mut expanded = [0x7777_u16; 2];
+    assert_eq!(1, converter.finish(&mut expanded, 0).expect("retry finish"));
+    assert_eq!(['A' as u16, 0x7777], expanded);
+    let second_finish = converter
+        .finish(&mut expanded, 1)
+        .expect_err("finished stream rejects a second finish");
+    assert_eq!(
+        TranscodeConvertError::Failure(TranscodeFailure::FinishAfterFinish),
+        second_finish
+    );
+    assert_eq!(
+        ['A' as u16, 0x7777],
+        expanded,
+        "pending character is written exactly once"
+    );
 }
 
 #[test]
@@ -1463,7 +1591,7 @@ fn test_charset_converter_propagates_decode_and_encode_errors() {
 #[test]
 fn test_charset_converter_maps_source_decode_reset_error() {
     let mut converter = CharsetConverter::from_codecs(FailingLifecycleCodec::<0>, AsciiBytesCodec);
-    let mut output = [];
+    let mut output = [0_u8; 1];
 
     let raw_error = converter
         .reset(&mut output, 0)
@@ -1480,12 +1608,20 @@ fn test_charset_converter_maps_source_decode_reset_error() {
             panic!("expected converter decode domain error, got {other:?}")
         }
     }
+
+    let failure = converter
+        .transcode(b"A", 0, &mut output, 0)
+        .expect_err("failed reset poisons stream");
+    assert_eq!(
+        TranscodeConvertError::Failure(TranscodeFailure::LifecyclePoisoned),
+        failure
+    );
 }
 
 #[test]
 fn test_charset_converter_maps_source_decode_finish_error() {
     let mut converter = CharsetConverter::from_codecs(FailingLifecycleCodec::<1>, AsciiBytesCodec);
-    let mut output = [];
+    let mut output = [0_u8; 1];
     reset_for_test(&mut converter);
 
     let raw_error = converter
@@ -1503,12 +1639,29 @@ fn test_charset_converter_maps_source_decode_finish_error() {
             panic!("expected converter decode domain error, got {other:?}")
         }
     }
+
+    let failure = converter
+        .transcode(b"A", 0, &mut output, 0)
+        .expect_err("failed finish poisons stream");
+    assert_eq!(
+        TranscodeConvertError::Failure(TranscodeFailure::LifecyclePoisoned),
+        failure
+    );
+
+    converter
+        .reset(&mut output, 0)
+        .expect("successful reset recovers failed finish");
+    let progress = converter
+        .transcode(b"A", 0, &mut output, 0)
+        .expect("reset opens a new stream");
+    assert_eq!(TranscodeStatus::Complete, progress.status());
+    assert_eq!(b"A", &output[..progress.written()]);
 }
 
 #[test]
 fn test_charset_converter_maps_target_encode_reset_error() {
     let mut converter = CharsetConverter::from_codecs(AsciiBytesCodec, FailingLifecycleCodec::<2>);
-    let mut output = [];
+    let mut output = [0_u8; 1];
 
     let raw_error = converter
         .reset(&mut output, 0)
@@ -1528,12 +1681,20 @@ fn test_charset_converter_maps_target_encode_reset_error() {
             panic!("expected converter encode domain error, got {other:?}")
         }
     }
+
+    let failure = converter
+        .transcode(b"A", 0, &mut output, 0)
+        .expect_err("failed reset poisons stream");
+    assert_eq!(
+        TranscodeConvertError::Failure(TranscodeFailure::LifecyclePoisoned),
+        failure
+    );
 }
 
 #[test]
 fn test_charset_converter_maps_target_encode_finish_error() {
     let mut converter = CharsetConverter::from_codecs(AsciiBytesCodec, FailingLifecycleCodec::<3>);
-    let mut output = [];
+    let mut output = [0_u8; 1];
     reset_for_test(&mut converter);
 
     let raw_error = converter
@@ -1554,6 +1715,23 @@ fn test_charset_converter_maps_target_encode_finish_error() {
             panic!("expected converter encode domain error, got {other:?}")
         }
     }
+
+    let failure = converter
+        .transcode(b"A", 0, &mut output, 0)
+        .expect_err("failed finish poisons stream");
+    assert_eq!(
+        TranscodeConvertError::Failure(TranscodeFailure::LifecyclePoisoned),
+        failure
+    );
+
+    converter
+        .reset(&mut output, 0)
+        .expect("successful reset recovers failed finish");
+    let progress = converter
+        .transcode(b"A", 0, &mut output, 0)
+        .expect("reset opens a new stream");
+    assert_eq!(TranscodeStatus::Complete, progress.status());
+    assert_eq!(b"A", &output[..progress.written()]);
 }
 
 #[test]
@@ -1715,10 +1893,11 @@ fn utf32_bytes(units: &[u32], order: ByteOrder) -> Vec<u8> {
 
 // Independent std-only expectations for the byte-oriented Unicode codecs.
 fn expected_utf16_output(input: &[u8], order: ByteOrder) -> Vec<u16> {
-    let mut units: Vec<u16> = input
-        .chunks_exact(2)
+    let (chunks, remainder) = input.as_chunks::<2>();
+    let mut units: Vec<u16> = chunks
+        .iter()
         .map(|bytes| {
-            let pair = [bytes[0], bytes[1]];
+            let pair = *bytes;
             match order {
                 ByteOrder::LittleEndian => u16::from_le_bytes(pair),
                 ByteOrder::BigEndian => u16::from_be_bytes(pair),
@@ -1726,8 +1905,9 @@ fn expected_utf16_output(input: &[u8], order: ByteOrder) -> Vec<u16> {
             }
         })
         .collect();
-    let odd = !input.len().is_multiple_of(2);
-    if odd && units.last().is_some_and(|unit| (0xd800..=0xdbff).contains(unit)) {
+    let odd = !remainder.is_empty();
+    let impossible_be_prefix = order == ByteOrder::BigEndian && odd && !matches!(remainder[0], 0xdc..=0xdf);
+    if odd && !impossible_be_prefix && units.last().is_some_and(|unit| (0xd800..=0xdbff).contains(unit)) {
         units.pop();
     }
     let mut text: String = char::decode_utf16(units)
@@ -1741,8 +1921,9 @@ fn expected_utf16_output(input: &[u8], order: ByteOrder) -> Vec<u16> {
 
 fn expected_utf32_output(input: &[u8], order: ByteOrder) -> Vec<u16> {
     let mut text = String::new();
-    for bytes in input.chunks_exact(4) {
-        let array = [bytes[0], bytes[1], bytes[2], bytes[3]];
+    let (chunks, remainder) = input.as_chunks::<4>();
+    for bytes in chunks {
+        let array = *bytes;
         let value = match order {
             ByteOrder::LittleEndian => u32::from_le_bytes(array),
             ByteOrder::BigEndian => u32::from_be_bytes(array),
@@ -1750,7 +1931,7 @@ fn expected_utf32_output(input: &[u8], order: ByteOrder) -> Vec<u16> {
         };
         text.push(char::from_u32(value).unwrap_or(char::REPLACEMENT_CHARACTER));
     }
-    if !input.len().is_multiple_of(4) {
+    if !remainder.is_empty() {
         text.push(char::REPLACEMENT_CHARACTER);
     }
     text.encode_utf16().collect()
@@ -1759,6 +1940,22 @@ fn expected_utf32_output(input: &[u8], order: ByteOrder) -> Vec<u16> {
 #[test]
 fn test_multibyte_independent_oracle_fixed_cases() {
     for order in [ByteOrder::LittleEndian, ByteOrder::BigEndian, ByteOrder::NativeEndian] {
+        let impossible_prefix = [utf16_bytes(&[0xd800], order), vec![0x00]].concat();
+        let impossible_prefix_expected = if order == ByteOrder::BigEndian {
+            vec![0xfffd, 0xfffd]
+        } else {
+            vec![0xfffd]
+        };
+        let little_endian_candidate = [vec![0xd8, 0x00], vec![0x00]].concat();
+        let is_little_endian =
+            order == ByteOrder::LittleEndian || (order == ByteOrder::NativeEndian && cfg!(target_endian = "little"));
+        let little_endian_candidate_expected = if order == ByteOrder::BigEndian {
+            vec![0xfffd, 0xfffd]
+        } else if is_little_endian {
+            vec![0x00d8, 0xfffd]
+        } else {
+            vec![0xfffd]
+        };
         let utf16_cases = [
             (vec![], vec![]),
             (utf16_bytes(&[0x0041, 0x4e2d], order), vec![0x0041, 0x4e2d]),
@@ -1766,10 +1963,23 @@ fn test_multibyte_independent_oracle_fixed_cases() {
             (utf16_bytes(&[0xdc00], order), vec![0xfffd]),
             (utf16_bytes(&[0xd800, 0x0041], order), vec![0xfffd, 0x0041]),
             (vec![0x41], vec![0xfffd]),
-            ([utf16_bytes(&[0xd800], order), vec![0x41]].concat(), vec![0xfffd]),
+            (impossible_prefix, impossible_prefix_expected),
+            (little_endian_candidate, little_endian_candidate_expected),
+            (
+                [utf16_bytes(&[0xd800], order), vec![0x41]].concat(),
+                if order == ByteOrder::BigEndian {
+                    vec![0xfffd, 0xfffd]
+                } else {
+                    vec![0xfffd]
+                },
+            ),
             (
                 [utf16_bytes(&[0xd800, 0xd800], order), vec![0x41]].concat(),
-                vec![0xfffd, 0xfffd],
+                if order == ByteOrder::BigEndian {
+                    vec![0xfffd, 0xfffd, 0xfffd]
+                } else {
+                    vec![0xfffd, 0xfffd]
+                },
             ),
         ];
         for (input, expected) in utf16_cases {

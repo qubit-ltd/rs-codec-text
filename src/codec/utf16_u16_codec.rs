@@ -310,7 +310,8 @@ unsafe fn encode_units_char(ch: char, output: &mut [u16], index: usize) -> usize
                 Utf16::high_surrogate(code_point).expect("supplementary scalar has high surrogate"),
             );
         }
-        // SAFETY: The required two-unit range includes index + 1 without overflow.
+        // SAFETY: The required two-unit range includes index + 1 without
+        // overflow.
         unsafe {
             UncheckedSlice::write(
                 output,

@@ -133,7 +133,8 @@ impl Codec for Utf8Codec {
     /// `input_index`.
     #[inline]
     unsafe fn decode(&mut self, input: &[u8], input_index: usize) -> CharsetCodecDecodeResult<(char, NonZeroUsize)> {
-        // SAFETY: Codec::decode requires at least MIN_UNITS_PER_VALUE (one byte).
+        // SAFETY: Codec::decode requires at least MIN_UNITS_PER_VALUE (one
+        // byte).
         let (ch, consumed) =
             unsafe { decode_prefix(input, input_index) }.map_err(CharsetDecodeError::into_codec_failure)?;
         debug_assert!(consumed.get() <= input.len().saturating_sub(input_index));
@@ -225,15 +226,18 @@ unsafe fn decode_prefix(input: &[u8], index: usize) -> CharsetDecodeResult<(char
     let code_point = match length {
         1 => first as u32,
         2 => {
-            // SAFETY: range_fits above established the complete two-byte sequence.
+            // SAFETY: range_fits above established the complete two-byte
+            // sequence.
             unsafe { decode_two(input, index)? }
         }
         3 => {
-            // SAFETY: range_fits above established the complete three-byte sequence.
+            // SAFETY: range_fits above established the complete three-byte
+            // sequence.
             unsafe { decode_three(input, index)? }
         }
         4 => {
-            // SAFETY: range_fits above established the complete four-byte sequence.
+            // SAFETY: range_fits above established the complete four-byte
+            // sequence.
             unsafe { decode_four(input, index)? }
         }
         _ => unreachable!("UTF-8 sequence length is limited to four bytes"),
@@ -474,8 +478,8 @@ unsafe fn validate_second_byte(input: &[u8], index: usize) -> CharsetDecodeResul
 /// must not overflow.
 #[inline]
 unsafe fn validate_continuation_byte(input: &[u8], index: usize, offset: usize) -> CharsetDecodeResult<u8> {
-    // SAFETY: The caller establishes the requested byte range and non-overflowing
-    // offset.
+    // SAFETY: The caller establishes the requested byte range and
+    // non-overflowing offset.
     let byte = unsafe { byte_at(input, index + offset) };
     if Utf8::is_continuation_byte(byte) {
         Ok(byte)

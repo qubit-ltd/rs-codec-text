@@ -254,10 +254,15 @@ unsafe fn decode_bytes_prefix(
     let first = unsafe { read_ordered_u16(input, index, byte_order) };
     if Utf16::is_high_surrogate(first) {
         if available < 4 {
+            if byte_order == ByteOrder::BigEndian && available == 3 && !(0xdc..=0xdf).contains(&input[index + 2]) {
+                let kind = CharsetDecodeErrorKind::malformed(input[index + 2] as u32);
+                return Err(CharsetDecodeError::new(charset, kind, index.saturating_add(2)).with_consumed(nonzero(2)));
+            }
             let kind = CharsetDecodeErrorKind::IncompleteSequence { required: 4, available };
             return Err(CharsetDecodeError::new(charset, kind, index));
         }
-        // SAFETY: available >= 4 establishes the full pair and non-overflowing offset.
+        // SAFETY: available >= 4 establishes the full pair and non-overflowing
+        // offset.
         let second = unsafe { read_ordered_u16(input, index + 2, byte_order) };
         match Utf16::compose_pair(first, second).and_then(Unicode::to_char) {
             Some(ch) => Ok((ch, nonzero(4))),
@@ -306,8 +311,8 @@ unsafe fn encode_bytes_char(ch: char, output: &mut [u8], byte_order: ByteOrder, 
         let low = Utf16::low_surrogate(code_point).expect("supplementary scalar has low surrogate");
         // SAFETY: The four-byte output range contains the first unit.
         unsafe { write_ordered_u16(output, index, high, byte_order) };
-        // SAFETY: The four-byte output range contains the second unit and prevents
-        // offset overflow.
+        // SAFETY: The four-byte output range contains the second unit and
+        // prevents offset overflow.
         unsafe { write_ordered_u16(output, index + 2, low, byte_order) };
     }
     required
