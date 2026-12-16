@@ -165,7 +165,12 @@ impl Codec for Utf16ByteCodec {
     /// # Errors
     ///
     /// Returns a codec failure when the bytes are incomplete or malformed
-    /// UTF-16.
+    /// UTF-16. Explicit big endian and native big endian on a big-endian target
+    /// may reject a three-byte prefix early when its third byte rules out a
+    /// low surrogate. With a start index of `0`, both `D8 00 41` and
+    /// `D8 00 41 42` are diagnosed at index `2` after consuming `2` bytes; the
+    /// raw diagnostic values are `0x41` and `0x4142`, respectively. In either
+    /// case, the first unread byte after consumption is still `41`.
     ///
     /// # Safety
     ///
