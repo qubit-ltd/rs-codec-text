@@ -7,7 +7,6 @@ authors = ["Haixing Hu <starfish.hu@gmail.com>"]
 license = "Apache-2.0"
 repository = "https://github.com/qubit-ltd/rs-codec-text"
 description = "Buffer-oriented text encoding and decoding utilities for Rust"
-homepage = "https://github.com/qubit-ltd/rs-codec-text"
 documentation = "https://docs.rs/qubit-codec-text"
 readme = "README.md"
 keywords = ["text", "encoding", "codec", "unicode", "utf8"]
