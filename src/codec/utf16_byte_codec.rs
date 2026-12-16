@@ -254,7 +254,9 @@ unsafe fn decode_bytes_prefix(
     let first = unsafe { read_ordered_u16(input, index, byte_order) };
     if Utf16::is_high_surrogate(first) {
         if available < 4 {
-            if byte_order == ByteOrder::BigEndian && available == 3 && !(0xdc..=0xdf).contains(&input[index + 2]) {
+            let is_big_endian = byte_order == ByteOrder::BigEndian
+                || (byte_order == ByteOrder::NativeEndian && cfg!(target_endian = "big"));
+            if is_big_endian && available == 3 && !(0xdc..=0xdf).contains(&input[index + 2]) {
                 let kind = CharsetDecodeErrorKind::malformed(input[index + 2] as u32);
                 return Err(CharsetDecodeError::new(charset, kind, index.saturating_add(2)).with_consumed(nonzero(2)));
             }

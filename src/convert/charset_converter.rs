@@ -581,12 +581,12 @@ where
     }
 
     /// Runs a complete `reset -> transcode_eof -> finish` conversion stream.
-    /// This helper initializes and closes the stream itself; do not call `reset`
-    /// first. It sends the complete input, including any incomplete final tail,
-    /// through `transcode_eof` before `finish`, so the configured malformed
-    /// input policy handles that tail. Before resetting, it conservatively
-    /// checks the sum of the maximum reset, input-length transcode, and finish
-    /// output capacities.
+    /// This helper initializes and closes the stream itself; do not call
+    /// `reset` first. It sends the complete input, including any incomplete
+    /// final tail, through `transcode_eof` before `finish`, so the configured
+    /// malformed input policy handles that tail. Before resetting, it
+    /// conservatively checks the sum of the maximum reset, input-length
+    /// transcode, and finish output capacities.
     /// This bound is based on codec contracts rather than the actual text, so
     /// an output buffer that would fit the result may still fail the preflight.
     /// Use the streaming methods for chunked input or a fixed small output

@@ -182,3 +182,23 @@ fn test_utf16_byte_codec_rejects_impossible_big_endian_surrogate_prefix() {
         unsafe { codec.decode(&[0xd8, 0x00, 0x00], 0) }.expect("little-endian candidate is a complete BMP unit");
     assert_eq!((0x00d8 as char, 2), (decoded, consumed.get()));
 }
+
+#[test]
+fn test_utf16_byte_codec_native_endian_impossible_surrogate_prefix() {
+    let mut codec = Utf16ByteCodec::new(ByteOrder::NativeEndian);
+    if cfg!(target_endian = "big") {
+        let failure = unsafe { codec.decode(&[0xd8, 0x00, 0x00], 0) }
+            .expect_err("native big-endian impossible prefix is malformed");
+        let DecodeFailure::Invalid { source, consumed, .. } = failure else {
+            panic!("expected malformed UTF-16 prefix");
+        };
+        assert_eq!(CharsetDecodeErrorKind::malformed(0), source.kind());
+        assert_eq!(2, source.index());
+        assert_eq!(Some(2), source.consumed().map(NonZeroUsize::get));
+        assert_eq!(Some(2), consumed.map(|width| width.get()));
+    } else {
+        let (decoded, consumed) = unsafe { codec.decode(&[0xd8, 0x00, 0x00], 0) }
+            .expect("native little-endian candidate is a complete BMP unit");
+        assert_eq!((0x00d8 as char, 2), (decoded, consumed.get()));
+    }
+}

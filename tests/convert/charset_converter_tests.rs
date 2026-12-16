@@ -1906,7 +1906,9 @@ fn expected_utf16_output(input: &[u8], order: ByteOrder) -> Vec<u16> {
         })
         .collect();
     let odd = !remainder.is_empty();
-    let impossible_be_prefix = order == ByteOrder::BigEndian && odd && !matches!(remainder[0], 0xdc..=0xdf);
+    let is_big_endian =
+        order == ByteOrder::BigEndian || (order == ByteOrder::NativeEndian && cfg!(target_endian = "big"));
+    let impossible_be_prefix = is_big_endian && odd && !matches!(remainder[0], 0xdc..=0xdf);
     if odd && !impossible_be_prefix && units.last().is_some_and(|unit| (0xd800..=0xdbff).contains(unit)) {
         units.pop();
     }
@@ -1941,7 +1943,9 @@ fn expected_utf32_output(input: &[u8], order: ByteOrder) -> Vec<u16> {
 fn test_multibyte_independent_oracle_fixed_cases() {
     for order in [ByteOrder::LittleEndian, ByteOrder::BigEndian, ByteOrder::NativeEndian] {
         let impossible_prefix = [utf16_bytes(&[0xd800], order), vec![0x00]].concat();
-        let impossible_prefix_expected = if order == ByteOrder::BigEndian {
+        let is_big_endian =
+            order == ByteOrder::BigEndian || (order == ByteOrder::NativeEndian && cfg!(target_endian = "big"));
+        let impossible_prefix_expected = if is_big_endian {
             vec![0xfffd, 0xfffd]
         } else {
             vec![0xfffd]
@@ -1967,7 +1971,7 @@ fn test_multibyte_independent_oracle_fixed_cases() {
             (little_endian_candidate, little_endian_candidate_expected),
             (
                 [utf16_bytes(&[0xd800], order), vec![0x41]].concat(),
-                if order == ByteOrder::BigEndian {
+                if is_big_endian {
                     vec![0xfffd, 0xfffd]
                 } else {
                     vec![0xfffd]

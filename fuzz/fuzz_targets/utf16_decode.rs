@@ -68,7 +68,9 @@ fn fuzz_order(data: &[u8], byte_order: ByteOrder) {
         // A trailing high surrogate and an odd byte form one maximal
         // incomplete tail unless a big-endian third byte rules out a low
         // surrogate. In that case, both units are handled independently.
-        let impossible_be_prefix = byte_order == ByteOrder::BigEndian && !matches!(remainder[0], 0xdc..=0xdf);
+        let is_big_endian = byte_order == ByteOrder::BigEndian
+            || (byte_order == ByteOrder::NativeEndian && cfg!(target_endian = "big"));
+        let impossible_be_prefix = is_big_endian && !matches!(remainder[0], 0xdc..=0xdf);
         let trailing_high_surrogate =
             !impossible_be_prefix && units.last().is_some_and(|unit| (0xD800..=0xDBFF).contains(unit));
         if trailing_high_surrogate {
