@@ -1953,7 +1953,7 @@ fn test_multibyte_independent_oracle_fixed_cases() {
         let little_endian_candidate = [vec![0xd8, 0x00], vec![0x00]].concat();
         let is_little_endian =
             order == ByteOrder::LittleEndian || (order == ByteOrder::NativeEndian && cfg!(target_endian = "little"));
-        let little_endian_candidate_expected = if order == ByteOrder::BigEndian {
+        let little_endian_candidate_expected = if is_big_endian {
             vec![0xfffd, 0xfffd]
         } else if is_little_endian {
             vec![0x00d8, 0xfffd]
@@ -1979,7 +1979,7 @@ fn test_multibyte_independent_oracle_fixed_cases() {
             ),
             (
                 [utf16_bytes(&[0xd800, 0xd800], order), vec![0x41]].concat(),
-                if order == ByteOrder::BigEndian {
+                if is_big_endian {
                     vec![0xfffd, 0xfffd, 0xfffd]
                 } else {
                     vec![0xfffd, 0xfffd]
