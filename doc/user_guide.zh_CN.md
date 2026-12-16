@@ -30,7 +30,7 @@ adapter 的开发者：既要保留转换进度，也要明确选择畸形或不
 ```toml
 [dependencies]
 qubit-codec-text = "0.9"
-qubit-codec = "0.17"
+qubit-codec = "^0.18"
 ```
 
 只有在需要序列化 `Charset` 时才启用可选 `serde` feature。
@@ -159,13 +159,14 @@ fn main() {
 生命周期错误有专门的 kind：`TranscodeBeforeReset`、`FinishBeforeReset`、
 `TranscodeAfterFinish`、`FinishAfterFinish` 和 `LifecyclePoisoned`。它们表示调用顺序错误或
 生命周期状态不确定，不代表文本格式错误。畸形输入、目标不可映射字符和容量错误仍按各自
-的 decode/encode 规则处理。`transcode_complete_into` 会自行完成整个生命周期，无须事先
-调用 `reset`。这些 wrapper kind 对应 core 的
-[`TranscodeFailure::TranscodeBeforeReset`](https://docs.rs/qubit-codec/0.17.0/qubit_codec/enum.TranscodeFailure.html#variant.TranscodeBeforeReset)、
-[`FinishBeforeReset`](https://docs.rs/qubit-codec/0.17.0/qubit_codec/enum.TranscodeFailure.html#variant.FinishBeforeReset)、
-[`TranscodeAfterFinish`](https://docs.rs/qubit-codec/0.17.0/qubit_codec/enum.TranscodeFailure.html#variant.TranscodeAfterFinish)、
-[`FinishAfterFinish`](https://docs.rs/qubit-codec/0.17.0/qubit_codec/enum.TranscodeFailure.html#variant.FinishAfterFinish) 和
-[`LifecyclePoisoned`](https://docs.rs/qubit-codec/0.17.0/qubit_codec/enum.TranscodeFailure.html#variant.LifecyclePoisoned)。
+的 decode/encode 规则处理。`transcode_complete_into` 会自行按
+`reset -> transcode_eof -> finish` 完成整个生命周期，无须事先调用 `reset`。不完整的尾部
+会在 `transcode_eof` 阶段进入已配置的畸形输入策略。这些 wrapper kind 对应 core 的
+[`TranscodeFailure::TranscodeBeforeReset`](https://docs.rs/qubit-codec/0.18.0/qubit_codec/enum.TranscodeFailure.html#variant.TranscodeBeforeReset)、
+[`FinishBeforeReset`](https://docs.rs/qubit-codec/0.18.0/qubit_codec/enum.TranscodeFailure.html#variant.FinishBeforeReset)、
+[`TranscodeAfterFinish`](https://docs.rs/qubit-codec/0.18.0/qubit_codec/enum.TranscodeFailure.html#variant.TranscodeAfterFinish)、
+[`FinishAfterFinish`](https://docs.rs/qubit-codec/0.18.0/qubit_codec/enum.TranscodeFailure.html#variant.FinishAfterFinish) 和
+[`LifecyclePoisoned`](https://docs.rs/qubit-codec/0.18.0/qubit_codec/enum.TranscodeFailure.html#variant.LifecyclePoisoned)。
 
 下面示例展示默认 `Replace` 策略如何在 EOF 时将两个 UTF-8 前缀字节替换为 U+FFFD：
 
@@ -280,6 +281,10 @@ assert_eq!(b'A', staged[0]);
 大小写，并忽略 `-`、`_`。`from_whatwg_label` 采用不同的 WHATWG 风格预处理，但
 不是完整 WHATWG Encoding Standard 标签表。自定义描述对象使用 `Charset::register`
 或 `Charset::register_new` 注册；`new_static` 不会注册。
+
+启用可选 `serde` feature 后，序列化 `Charset` 始终写入稳定标识符。反序列化会按宽松
+标签匹配接受内置或已注册字符集的标识符、显示名称或别名。读取自定义字符集值的进程必须
+先注册相同描述对象；未知标签会导致反序列化错误。
 
 ## 错误与诊断
 

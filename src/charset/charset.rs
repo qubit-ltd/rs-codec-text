@@ -505,22 +505,27 @@ impl Serialize for Charset {
 
 #[cfg(feature = "serde")]
 impl<'de> Deserialize<'de> for Charset {
-    /// Deserializes a charset from its stable identifier.
+    /// Deserializes a charset from a label.
     ///
-    /// The identifier must already name a built-in or runtime-registered
-    /// charset in this process.
+    /// The input is matched loosely against the identifiers, display names,
+    /// and aliases of built-in or runtime-registered charsets. A process that
+    /// reads custom charset values must register the same descriptors before
+    /// deserialization. Unknown labels are errors. Serialization always emits
+    /// the stable identifier, even though deserialization accepts these other
+    /// labels.
     ///
     /// # Parameters
     ///
-    /// - `deserializer`: Serde deserializer providing the identifier string.
+    /// - `deserializer`: Serde deserializer providing a charset label string.
     ///
     /// # Type Parameters
     ///
-    /// - `D`: Deserializer that provides the stable identifier.
+    /// - `D`: Deserializer that provides the charset label.
     ///
     /// # Errors
     ///
-    /// Returns a serde error when the string is not a known charset label.
+    /// Returns a serde error when the string is not a known charset label in
+    /// this process.
     fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
     where
         D: Deserializer<'de>,

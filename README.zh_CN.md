@@ -16,7 +16,7 @@
 ```toml
 [dependencies]
 qubit-codec-text = "0.9"
-qubit-codec = "0.17"
+qubit-codec = "^0.18"
 ```
 
 只有需要序列化 `Charset` 时才启用 `serde`：

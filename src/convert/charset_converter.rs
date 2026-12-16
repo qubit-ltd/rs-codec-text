@@ -51,9 +51,12 @@ use crate::UnmappableAction;
 /// At confirmed EOF, pass the retained suffix to `transcode_eof` and continue
 /// through output backpressure before calling `finish`. A successful finish
 /// closes the stream; reset before starting another one. The complete helper
-/// performs reset and finish itself. An error does not roll back prior output
-/// or codec state and does not provide complete progress; reset starts a new
-/// logical stream but cannot undo output already delivered to the application.
+/// runs `reset -> transcode_eof -> finish` itself. It passes the complete
+/// input to `transcode_eof`, so an incomplete final tail enters the configured
+/// malformed input policy before `finish`. An error does not roll back prior
+/// output or codec state and does not provide complete progress; reset starts
+/// a new logical stream but cannot undo output already delivered to the
+/// application.
 /// Lifecycle errors are
 /// not evidence of malformed source text; see [`CharsetConvertError`] for the
 /// compatibility mapping of those failures. Their core failure variants are
@@ -577,10 +580,13 @@ where
         self.engine.finish(output, output_index)
     }
 
-    /// Runs a complete `reset -> transcode -> finish` conversion stream. This
-    /// helper initializes and closes the stream itself; do not call `reset`
-    /// first. Before resetting, it conservatively checks the sum of the
-    /// maximum reset, input-length transcode, and finish output capacities.
+    /// Runs a complete `reset -> transcode_eof -> finish` conversion stream.
+    /// This helper initializes and closes the stream itself; do not call `reset`
+    /// first. It sends the complete input, including any incomplete final tail,
+    /// through `transcode_eof` before `finish`, so the configured malformed
+    /// input policy handles that tail. Before resetting, it conservatively
+    /// checks the sum of the maximum reset, input-length transcode, and finish
+    /// output capacities.
     /// This bound is based on codec contracts rather than the actual text, so
     /// an output buffer that would fit the result may still fail the preflight.
     /// Use the streaming methods for chunked input or a fixed small output

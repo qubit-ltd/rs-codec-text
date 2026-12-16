@@ -39,7 +39,9 @@ use crate::UnicodeBom;
 /// `NeedInput` leaves an incomplete suffix unconsumed, and `NeedOutput` asks
 /// the caller to drain output and resume from the reported progress. A
 /// successful `finish` closes the stream; reset before starting another one.
-/// The complete helper performs reset and finish itself.
+/// The complete helper runs `reset -> transcode_eof -> finish` itself. It passes
+/// the complete input to `transcode_eof`, so an incomplete final tail enters
+/// the configured malformed-input policy before `finish`.
 /// An error does not roll back prior output or decoder state and does not
 /// provide complete progress; reset starts a new logical stream but cannot
 /// undo output already delivered to the application.
@@ -336,9 +338,11 @@ where
         self.engine.finish(output, output_index)
     }
 
-    /// Runs a complete `reset -> transcode -> finish` decode stream. This
+    /// Runs a complete `reset -> transcode_eof -> finish` decode stream. This
     /// helper initializes and closes the stream itself; do not call `reset`
-    /// first. Use `transcode`, `transcode_eof`, and `finish` directly for
+    /// first. It sends the complete input, including any incomplete final tail,
+    /// through `transcode_eof` before `finish`, so the configured malformed-
+    /// input policy handles that tail. Use the streaming methods directly for
     /// chunked input.
     ///
     /// Before resetting, this helper conservatively checks the sum of the

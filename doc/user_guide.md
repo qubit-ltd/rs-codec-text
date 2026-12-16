@@ -34,7 +34,7 @@ tail, handle output backpressure, and call `finish` only after EOF.
 ```toml
 [dependencies]
 qubit-codec-text = "0.9"
-qubit-codec = "0.17"
+qubit-codec = "^0.18"
 ```
 
 Enable the optional `serde` feature only to serialize `Charset` values.
@@ -175,13 +175,14 @@ Lifecycle failures have dedicated kinds: `TranscodeBeforeReset`,
 `LifecyclePoisoned`. They describe call ordering or uncertain lifecycle state,
 not malformed text. Other failures, such as malformed input, unmappable
 characters, and capacity errors, follow their decode or encode policies. The
-`transcode_complete_into` helpers run the full lifecycle themselves and need
-no preceding reset. These wrapper kinds correspond to core
-[`TranscodeFailure::TranscodeBeforeReset`](https://docs.rs/qubit-codec/0.17.0/qubit_codec/enum.TranscodeFailure.html#variant.TranscodeBeforeReset),
-[`FinishBeforeReset`](https://docs.rs/qubit-codec/0.17.0/qubit_codec/enum.TranscodeFailure.html#variant.FinishBeforeReset),
-[`TranscodeAfterFinish`](https://docs.rs/qubit-codec/0.17.0/qubit_codec/enum.TranscodeFailure.html#variant.TranscodeAfterFinish),
-[`FinishAfterFinish`](https://docs.rs/qubit-codec/0.17.0/qubit_codec/enum.TranscodeFailure.html#variant.FinishAfterFinish), and
-[`LifecyclePoisoned`](https://docs.rs/qubit-codec/0.17.0/qubit_codec/enum.TranscodeFailure.html#variant.LifecyclePoisoned).
+`transcode_complete_into` helpers run `reset -> transcode_eof -> finish`
+themselves and need no preceding reset. Any incomplete final tail enters the
+configured malformed-input policy during `transcode_eof`. These wrapper kinds correspond to core
+[`TranscodeFailure::TranscodeBeforeReset`](https://docs.rs/qubit-codec/0.18.0/qubit_codec/enum.TranscodeFailure.html#variant.TranscodeBeforeReset),
+[`FinishBeforeReset`](https://docs.rs/qubit-codec/0.18.0/qubit_codec/enum.TranscodeFailure.html#variant.FinishBeforeReset),
+[`TranscodeAfterFinish`](https://docs.rs/qubit-codec/0.18.0/qubit_codec/enum.TranscodeFailure.html#variant.TranscodeAfterFinish),
+[`FinishAfterFinish`](https://docs.rs/qubit-codec/0.18.0/qubit_codec/enum.TranscodeFailure.html#variant.FinishAfterFinish), and
+[`LifecyclePoisoned`](https://docs.rs/qubit-codec/0.18.0/qubit_codec/enum.TranscodeFailure.html#variant.LifecyclePoisoned).
 
 This example shows a two-byte UTF-8 prefix becoming U+FFFD at EOF under the
 default `Replace` policy:
@@ -315,6 +316,12 @@ ASCII normalization (trimming, case folding, and ignoring `-`/`_`).
 complete WHATWG Encoding Standard label table. Register a custom descriptor
 with `Charset::register` or `Charset::register_new`; `new_static` does not
 register it.
+
+With the optional `serde` feature, serializing a `Charset` always writes its
+stable identifier. Deserialization accepts a built-in or registered charset's
+identifier, display name, or alias using loose label matching. A process that
+reads custom charset values must register the same descriptors before
+deserializing them; an unknown label is a deserialization error.
 
 ## Errors and Diagnostics
 
